@@ -252,21 +252,41 @@ function getStoredData(){
   try{const s=localStorage.getItem('shortDramaData');return s?JSON.parse(s):null;}catch(e){return null;}
 }
 async function loadData(){
-  // 优先级：导入数据(localStorage) > 外部 data.json > 内嵌数据
-  const stored=getStoredData();
-  if(stored&&stored.dramas&&stored.dramas.length){stored._dataSource='已导入数据';return stored;}
+  // 优先级：外部 data.json（最新）> localStorage（缓存）> 内嵌数据
+  // 自动失效机制：比较 data.json 和 localStorage 的 generatedAt，用更新的
+  let remote = null;
   try{
     const res = await fetch('data.json?_t='+Date.now(), {cache:'no-store'});
-    if(!res.ok) throw new Error('HTTP '+res.status);
-    const d = await res.json();
-    if(!d || !d.dramas || !d.dramas.length) throw new Error('data.json 内容为空');
-    d._dataSource='外部 data.json';
-    return d;
-  }catch(e){
-    const d = JSON.parse(JSON.stringify(EMBEDDED_DATA));
-    d._dataSource='内嵌数据';
-    return d;
+    if(res.ok){
+      const d = await res.json();
+      if(d && d.dramas && d.dramas.length){
+        remote = d;
+        remote._dataSource='外部 data.json';
+      }
+    }
+  }catch(e){/* fetch failed, use fallback */}
+
+  const stored = getStoredData();
+  if(stored && stored.dramas && stored.dramas.length){
+    // 比较时间戳，用更新的
+    if(remote){
+      const remoteTime = remote.meta?.generatedAt || '';
+      const storedTime = stored.meta?.generatedAt || '';
+      if(remoteTime > storedTime){
+        // 远程更新，清除本地缓存
+        localStorage.removeItem('shortDramaData');
+        return remote;
+      }
+    }
+    stored._dataSource='已导入数据（缓存）';
+    return stored;
   }
+
+  if(remote) return remote;
+
+  const d = JSON.parse(JSON.stringify(EMBEDDED_DATA));
+  d._dataSource='内嵌数据';
+  return d;
 }
 
 function fmtMoney(v){ if(v==null) return '<span class="roi-mute">—</span>'; if(v>=10000) return (v/10000).toFixed(2)+'万'; return v.toLocaleString('zh-CN',{maximumFractionDigits:2}); }
