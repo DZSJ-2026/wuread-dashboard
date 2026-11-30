@@ -125,7 +125,7 @@
 <body>
 <div class="header">
   <h1>短剧投放数据分析看板</h1>
-  <div class="sub">天数分段 · 曲线形态 · ★持续有量老剧 · 素材判定 · 下架提示 · 出价系数(原创二创/迭代/跑量)</div>
+  <div class="sub">天数分段 · 曲线形态 · ★持续有量老剧 · 素材判定 · 下架提示 · 推荐出价(新剧0.75/老剧跑量0.83/老剧不跑量0.8)</div>
 </div>
 
 <div class="container">
@@ -222,8 +222,8 @@
     <div class="filter-group"><label>素材判定</label><select id="filterMat" onchange="render()">
       <option value="">全部</option><option value="iterate">需要迭代</option><option value="testnew">需要测新</option><option value="newhigh">需要新素材</option><option value="faded">已退场</option>
     </select></div>
-    <div class="filter-group"><label>出价(原创二创)</label><select id="filterBid" onchange="render()">
-      <option value="">全部</option><option value="up">高出价(0.75+)</option><option value="keep">中出价(0.75)</option><option value="cut">低出价(0.72)</option><option value="stop">暂停</option>
+    <div class="filter-group"><label>推荐出价</label><select id="filterBid" onchange="render()">
+      <option value="">全部</option><option value="0.83">老剧跑量(0.83)</option><option value="0.8">老剧不跑量(0.8)</option><option value="0.75">新剧(0.75)</option>
     </select></div>
     <button class="btn ghost" onclick="exportTable('csv')">导出 CSV</button>
     <button class="btn ghost" onclick="exportTable('xls')">导出 Excel</button>
@@ -235,7 +235,7 @@
     <table id="mainTable">
       <thead><tr>
         <th style="width:20%">短剧名称</th><th>天数</th><th>总消耗</th><th>日均</th>
-        <th style="width:14%">消耗曲线/形态</th><th>预估ROI</th><th>政策返点后ROI</th><th>素材判定</th><th>下架提示</th><th>出价-原创二创</th><th>出价-迭代</th><th>出价-跑量</th>
+        <th style="width:14%">消耗曲线/形态</th><th>预估ROI</th><th>政策返点后ROI</th><th>素材判定</th><th>下架提示</th><th>推荐出价</th>
       </tr></thead>
       <tbody id="tbody"></tbody>
     </table>
@@ -601,7 +601,7 @@ function applyFilter(){
   if(fTrend)arr=arr.filter(d=>getTrend(d).type===fTrend);
   if(fSustained==='1')arr=arr.filter(d=>getSustained(d).hit);
   if(fMat)arr=arr.filter(d=>getMat(d).level===fMat);
-  if(fBid)arr=arr.filter(d=>getBid(d).level===fBid);
+  if(fBid)arr=arr.filter(d=>String(d.recommendedBid)===fBid);
   const sorters={
     totalCost:(a,b)=>b.totalCost-a.totalCost, totalCostAsc:(a,b)=>a.totalCost-b.totalCost,
     latestEstRoi:(a,b)=>(b.latestEstRoi||-1)-(a.latestEstRoi||-1),
@@ -640,9 +640,7 @@ function render(){
       '<td class="roi-val '+polRoiCls+'">'+fmtPct(d.latestPolicyRoi)+'</td>'+
       '<td>'+mTags.map(t=>'<span class="judge-tag '+t.cls+'" title="'+t.reason+'">'+t.label+'</span>').join(' ')+'</td>'+
       '<td><span class="judge-tag '+getDelist(d).cls+'" title="'+getDelist(d).reason+'">'+getDelist(d).label+'</span></td>'+
-      '<td><span class="judge-tag '+bJudge.c[0]+'" title="'+bJudge.reason+' · 原创二创素材"><span class="bid-val">'+bJudge.v[0]+'</span></span></td>'+
-      '<td><span class="judge-tag '+bJudge.c[1]+'" title="'+bJudge.reason+' · 迭代素材"><span class="bid-val">'+bJudge.v[1]+'</span></span></td>'+
-      '<td><span class="judge-tag '+bJudge.c[2]+'" title="'+bJudge.reason+' · 跑量素材"><span class="bid-val">'+bJudge.v[2]+'</span></span></td>'+
+      '<td><span class="judge-tag judge-green" title="推荐出价系数"><span class="bid-val">'+(d.recommendedBid||'—')+'</span></span></td>'+
     '</tr>';
     if(isExp) html+=renderDetail(d,tr);
   }
@@ -694,10 +692,10 @@ function toggleRules(){ document.getElementById('rulesPanel').classList.toggle('
 
 // ===== 导出当前筛选结果为 CSV / Excel =====
 function exportRows(){
-  const head=['短剧ID','短剧名称','是否新剧','天数','总消耗(元)','日均消耗(元)','曲线形态','持续有量老剧','预估ROI','政策返点后ROI','素材判定','下架提示','出价-原创二创素材','出价-迭代素材','出价-跑量素材','判定说明'];
+  const head=['短剧ID','短剧名称','是否新剧','天数','总消耗(元)','日均消耗(元)','曲线形态','持续有量老剧','预估ROI','政策返点后ROI','素材判定','下架提示','推荐出价','判定说明'];
   const rows=[head];
   for(const d of filtered){
-    const tr=getTrend(d),su=getSustained(d),mTags=matTags(d),b=getBid(d),dl=getDelist(d);
+    const tr=getTrend(d),su=getSustained(d),mTags=matTags(d),dl=getDelist(d);
     const pct=v=>v==null?'':(v*100).toFixed(2)+'%';
     rows.push([
       d.id, d.name, d.isNew||'', d.days,
@@ -706,7 +704,7 @@ function exportRows(){
       pct(d.latestEstRoi), pct(d.latestPolicyRoi),
       mTags.map(t=>t.label.replace(/^[🟢🟠🔴⚪🟡]\s*/,'')).join(' + '),
       dl.label==='—'?'':dl.label.replace(/^[\uFE0F\u26A0\uD83D\uDD34\s]*/,''),
-      b.v[0], b.v[1], b.v[2], tr.reason||''
+      d.recommendedBid||'', tr.reason||''
     ]);
   }
   return rows;
