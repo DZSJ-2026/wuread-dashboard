@@ -225,6 +225,9 @@
     <div class="filter-group"><label>出价-跑量</label><select id="filterBid" onchange="render()">
       <option value="">全部</option><option value="0.83">老剧(0.83)</option><option value="0.75">新剧(0.75)</option>
     </select></div>
+    <div class="filter-group"><label>vs大盘</label><select id="filterMarket" onchange="render()">
+      <option value="">全部</option><option value="above">高于大盘 ▲</option><option value="below">低于大盘 ▼</option>
+    </select></div>
     <button class="btn ghost" onclick="exportTable('csv')">导出 CSV</button>
     <button class="btn ghost" onclick="exportTable('xls')">导出 Excel</button>
     
@@ -571,10 +574,14 @@ function renderOverview(){
   const dist={};dramas.forEach(d=>{const t=getTrend(d).type;dist[t]=(dist[t]||0)+1;});
   const trendDist=['newgrowth','growthpeak','growth','noscale','peak','decline','volatile','stable','fading','insufficient'].map(t=>TREND_META[t].label+':'+(dist[t]||0)).join(' · ');
   const sustainedCount=dramas.filter(d=>getSustained(d).hit).length;
+  const marketRoi=dramas.length>0?dramas[0].marketRoi:null;
+  const aboveCount=dramas.filter(d=>d.aboveMarket===true).length;
+  const belowCount=dramas.filter(d=>d.aboveMarket===false).length;
   const cards=[
     {label:'统计周期',value:m.dateRange[0].slice(5)+' ~ '+m.dateRange[1].slice(5),cls:'small',extra:'共 '+m.totalDays+' 天'},
     {label:'短剧总数',value:m.totalDramas.toLocaleString(),extra:'新剧 '+newCount+' 部'},
     {label:'总消耗',value:fmtMoney(m.totalCost),extra:'日均 '+fmtMoney(m.totalCost/m.totalDays)},
+    {label:'大盘ROI (当日均值)',value:fmtPct(marketRoi),extra:'高于大盘 '+aboveCount+' / 低于 '+belowCount},
     {label:'平均政策返点后ROI',value:fmtPct(avgPolicyRoi),extra:avgPolicyRoi>=1?'整体盈利':'整体亏损'},
     {label:'★持续有量老剧',value:sustainedCount+' 部',extra:'8天+ · 近7天中位≥3万且≥5天达标'},
     {label:'形态分布',value:'',cls:'small',extra:trendDist},
@@ -592,6 +599,7 @@ function applyFilter(){
   const fSustained=document.getElementById('filterSustained').value;
   const fMat=document.getElementById('filterMat').value;
   const fBid=document.getElementById('filterBid').value;
+  const fMarket=document.getElementById('filterMarket').value;
   let arr=DATA.dramas.slice();
   if(q)arr=arr.filter(d=>d.name.toLowerCase().includes(q)||d.id.includes(q)||d.fullName.toLowerCase().includes(q));
   if(fNew)arr=arr.filter(d=>d.isNew===fNew);
@@ -602,6 +610,8 @@ function applyFilter(){
   if(fSustained==='1')arr=arr.filter(d=>getSustained(d).hit);
   if(fMat)arr=arr.filter(d=>getMat(d).level===fMat);
   if(fBid)arr=arr.filter(d=>String(d.bidRunningCreative)===fBid);
+  if(fMarket==='above')arr=arr.filter(d=>d.aboveMarket===true);
+  if(fMarket==='below')arr=arr.filter(d=>d.aboveMarket===false);
   const sorters={
     totalCost:(a,b)=>b.totalCost-a.totalCost, totalCostAsc:(a,b)=>a.totalCost-b.totalCost,
     latestEstRoi:(a,b)=>(b.latestEstRoi||-1)-(a.latestEstRoi||-1),
@@ -640,8 +650,8 @@ function render(){
       '<td class="roi-val '+polRoiCls+'">'+fmtPct(d.latestPolicyRoi)+'</td>'+
       '<td>'+mTags.map(t=>'<span class="judge-tag '+t.cls+'" title="'+t.reason+'">'+t.label+'</span>').join(' ')+'</td>'+
       '<td><span class="judge-tag '+getDelist(d).cls+'" title="'+getDelist(d).reason+'">'+getDelist(d).label+'</span></td>'+
-      '<td><span class="judge-tag judge-green" title="跑量素材出价"><span class="bid-val">'+(d.bidRunningCreative||'—')+'</span></span></td>'+
-      '<td><span class="judge-tag judge-blue" title="原创二创出价"><span class="bid-val">'+(d.bidOriginalCreative||'—')+'</span></span></td>'+
+      '<td><span class="judge-tag judge-green" title="跑量素材出价'+(d.aboveMarket?' (高于大盘)':' (低于大盘)')+'"><span class="bid-val">'+(d.bidRunningCreative||'—')+'</span>'+(d.aboveMarket?'<span style="color:#52c41a;margin-left:3px">▲</span>':'<span style="color:#f5222d;margin-left:3px">▼</span>')+'</span></td>'+
+      '<td><span class="judge-tag judge-blue" title="原创二创出价'+(d.aboveMarket?' (高于大盘)':' (低于大盘)')+'"><span class="bid-val">'+(d.bidOriginalCreative||'—')+'</span>'+(d.aboveMarket?'<span style="color:#52c41a;margin-left:3px">▲</span>':'<span style="color:#f5222d;margin-left:3px">▼</span>')+'</span></td>'+
     '</tr>';
     if(isExp) html+=renderDetail(d,tr);
   }
@@ -693,7 +703,7 @@ function toggleRules(){ document.getElementById('rulesPanel').classList.toggle('
 
 // ===== 导出当前筛选结果为 CSV / Excel =====
 function exportRows(){
-  const head=['短剧ID','短剧名称','是否新剧','天数','总消耗(元)','日均消耗(元)','曲线形态','持续有量老剧','预估ROI','政策返点后ROI','素材判定','下架提示','出价-跑量素材','出价-原创二创','判定说明'];
+  const head=['短剧ID','短剧名称','是否新剧','天数','总消耗(元)','日均消耗(元)','曲线形态','持续有量老剧','预估ROI','政策返点后ROI','素材判定','下架提示','出价-跑量素材','出价-原创二创','vs大盘','判定说明'];
   const rows=[head];
   for(const d of filtered){
     const tr=getTrend(d),su=getSustained(d),mTags=matTags(d),dl=getDelist(d);
@@ -705,7 +715,7 @@ function exportRows(){
       pct(d.latestEstRoi), pct(d.latestPolicyRoi),
       mTags.map(t=>t.label.replace(/^[🟢🟠🔴⚪🟡]\s*/,'')).join(' + '),
       dl.label==='—'?'':dl.label.replace(/^[\uFE0F\u26A0\uD83D\uDD34\s]*/,''),
-      d.bidRunningCreative||'', d.bidOriginalCreative||'', tr.reason||''
+      d.bidRunningCreative||'', d.bidOriginalCreative||'', d.aboveMarket?'高于大盘':'低于大盘', tr.reason||''
     ]);
   }
   return rows;
